@@ -14,10 +14,10 @@ from database import (
     get_flag_by_country_name, get_country_info, update_balance, is_bot_online,
     get_bot_mode, set_bot_mode, get_lzt_key, set_lzt_key, get_rub_rate,
     set_rub_rate, get_lzt_margin, set_lzt_margin, get_fsub_status, set_fsub_status,
-    get_fsub_channels, get_fsub_urls, set_fsub_data, add_fsub_channel,
+    get_fsub_channels, get_fsub_urls, get_fsub_pairs, set_fsub_data, add_fsub_channel,
     remove_fsub_channel, get_log_channels_db, set_log_channels_db,
     add_log_channel_db, remove_log_channel_db, get_change_number_fee,
-    set_change_number_fee
+    set_change_number_fee, set_support_url
 )
 from config import *
 from utils.keyboards import style_btn
@@ -29,14 +29,12 @@ async def channels_manager_menu(event):
     fsub_status = get_fsub_status()
     fsub_btn_text = "🟢 FSub: ON" if fsub_status == 'on' else "🔴 FSub: OFF"
     
-    check_channels = get_fsub_channels()
-    join_urls = get_fsub_urls()
+    pairs = get_fsub_pairs()
     log_channels = get_log_channels_db()
     
     fsub_list_str = ""
-    for i, ch in enumerate(check_channels):
-        url = join_urls[i] if i < len(join_urls) else "No link"
-        fsub_list_str += f"  • <code>{ch}</code> ➡️ {url}\n"
+    for ch, url in pairs:
+        fsub_list_str += f"  • <code>{html.escape(str(ch))}</code> ➡️ {html.escape(str(url))}\n"
     if not fsub_list_str: fsub_list_str = "  <i>No Must-Join channels configured.</i>\n"
 
     log_list_str = ""
@@ -723,9 +721,7 @@ async def admin_actions(event):
 
             elif action_data == "supporturl" and has_perm(uid, 'p_settings'):
                 url = (await get_reply("🔗 Enter new Support URL (must start with http:// or https://):")).text
-                if not url.startswith("http"): url = "https://" + url.replace("@", "t.me/")
-                cur.execute("UPDATE settings SET value=? WHERE key='support_url'", (url,))
-                db.commit()
+                set_support_url(url)
                 await conv.send_message(f"{P_YES} Support URL updated.")
 
             elif action_data == "bcast" and has_perm(uid, 'p_stats'):
@@ -824,13 +820,15 @@ async def admin_actions(event):
                 await conv.send_message(f"{P_YES} Restored {count} users.")
 
             elif action_data == "add_fsub" and has_perm(uid, 'p_settings'):
-                resp = await get_reply(f"📢 <b>Enter Channel ID / Username & Join URL:</b>\n\n<i>Format:</i> <code><channel_id> <join_url></code>\n<i>Example:</i>\n<code>-1003875933534 https://t.me/OX_OWNER</code>")
+                resp = await get_reply("📢 <b>Enter Channel ID / Username &amp; Join URL:</b>\n\n<i>Format:</i> <code>&lt;channel_id&gt; &lt;join_url&gt;</code>\n<i>Example:</i>\n<code>-1003875933534 https://t.me/OX_OWNER</code>")
                 text = resp.text.strip()
                 parts = text.split()
                 if len(parts) >= 2:
                     ch_id, join_url = parts[0], parts[1]
-                    add_fsub_channel(ch_id, join_url)
-                    await conv.send_message(f"{P_YES} <b>Must-Join Channel Added!</b>\n• Channel: <code>{ch_id}</code>\n• Link: {join_url}")
+                    if add_fsub_channel(ch_id, join_url):
+                        await conv.send_message(f"{P_YES} <b>Must-Join Channel Added!</b>\n• Channel: <code>{html.escape(ch_id)}</code>\n• Link: {html.escape(join_url)}")
+                    else:
+                        await conv.send_message(f"{P_NO} Invalid Channel ID or Join URL. Channel must be numeric ID or @username, and URL must be a valid https://t.me/... link.")
                 else:
                     await conv.send_message(f"{P_NO} Invalid format. Provide both Channel ID and Join URL separated by space.")
 
@@ -847,23 +845,27 @@ async def admin_actions(event):
                     await conv.send_message(f"{P_NO} Invalid channel ID. It should look like <code>-1001234567890</code>.")
 
             elif action_data == "set_all_fsub" and has_perm(uid, 'p_settings'):
-                ch_resp = await get_reply(f"📢 <b>Enter all Must-Join Channel IDs (Comma-separated):</b>\n<i>Example: -1003875933534, -1003965638370</i>")
-                url_resp = await get_reply(f"🔗 <b>Enter all Join URLs (Comma-separated, same order):</b>\n<i>Example: https://t.me/OX_OWNER, https://t.me/+z_62d3jVVtkzYTZl</i>")
+                ch_resp = await get_reply("📢 <b>Enter all Must-Join Channel IDs (Comma-separated):</b>\n<i>Example: -1003875933534, -1003965638370</i>")
+                url_resp = await get_reply("🔗 <b>Enter all Join URLs (Comma-separated, same order):</b>\n<i>Example: https://t.me/OX_OWNER, https://t.me/+z_62d3jVVtkzYTZl</i>")
                 
                 ch_list = [c.strip() for c in ch_resp.text.split(",") if c.strip()]
                 url_list = [u.strip() for u in url_resp.text.split(",") if u.strip()]
-                set_fsub_data(ch_list, url_list)
-                await conv.send_message(f"{P_YES} <b>All Must-Join Channels & Links Updated!</b> ({len(ch_list)} channels set)")
+                if ch_list and len(ch_list) != len(url_list):
+                    await conv.send_message(f"{P_NO} Mismatch: {len(ch_list)} channels vs {len(url_list)} URLs. Please provide 1 URL for each channel in the same order.")
+                else:
+                    set_fsub_data(ch_list, url_list)
+                    saved = len(get_fsub_pairs())
+                    await conv.send_message(f"{P_YES} <b>All Must-Join Channels &amp; Links Updated!</b> ({saved} valid channel(s) set)")
 
             elif action_data == "change_upi" and has_perm(uid, 'p_settings'):
-                resp = await get_reply(f"🆔 <b>Enter new UPI ID:</b>\n<i>Example: vinit-godara@fam</i>")
+                resp = await get_reply("🆔 <b>Enter new UPI ID:</b>\n<i>Example: vinit-godara@fam</i>")
                 new_upi = resp.text.strip()
                 cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('upi_id', ?)", (new_upi,))
                 db.commit()
-                await conv.send_message(f"{P_YES} <b>UPI ID Updated:</b> <code>{new_upi}</code>")
+                await conv.send_message(f"{P_YES} <b>UPI ID Updated:</b> <code>{html.escape(new_upi)}</code>")
 
             elif action_data == "change_gmail" and has_perm(uid, 'p_settings'):
-                resp = await get_reply(f"📧 <b>Enter Gmail Address and 16-digit App Password:</b>\n\n<i>Format:</i> <code><email> <16-digit-app-password></code>\n<i>Example:</i> <code>myemail@gmail.com dqwo agxp srsw fdax</code>")
+                resp = await get_reply("📧 <b>Enter Gmail Address and 16-digit App Password:</b>\n\n<i>Format:</i> <code>&lt;email&gt; &lt;16-digit-app-password&gt;</code>\n<i>Example:</i> <code>myemail@gmail.com dqwo agxp srsw fdax</code>")
                 text = resp.text.strip()
                 parts = text.split(None, 1)
                 if len(parts) >= 2:

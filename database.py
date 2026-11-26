@@ -153,9 +153,21 @@ def get_usdt_rate():
 
 def get_support_url():
     res = cur.execute("SELECT value FROM settings WHERE key='support_url'").fetchone()
-    url = res[0] if res and res[0] else "https://t.me/OX_OWNER"
-    if not url.startswith("http"): url = "https://" + url.replace("@", "t.me/")
+    url = res[0].strip() if res and res[0] else "https://t.me/OX_OWNER"
+    if url.startswith("@"):
+        url = "https://t.me/" + url[1:]
+    elif not url.startswith(("http://", "https://")):
+        url = "https://" + url.lstrip("/")
     return url
+
+def set_support_url(url):
+    clean = str(url or "").strip()
+    if clean.startswith("@"):
+        clean = "https://t.me/" + clean[1:]
+    elif clean and not clean.startswith(("http://", "https://")):
+        clean = "https://" + clean.lstrip("/")
+    cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('support_url', ?)", (clean,))
+    db.commit()
 
 def to_usd(inr):
     return round(inr / get_usdt_rate(), 2)
@@ -346,6 +358,39 @@ def set_change_number_fee(fee):
     cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('change_number_fee', ?)", (str(fee),))
     db.commit()
 
+def normalize_fsub_channel(raw_ch):
+    ch = str(raw_ch or "").strip()
+    if not ch or ch.startswith("<"):
+        return ""
+    if "t.me/" in ch:
+        part = ch.split("t.me/", 1)[1].split("?", 1)[0].strip("/")
+        if part and not part.startswith("+") and "/" not in part:
+            ch = "@" + part
+        else:
+            return ""
+    if ch.startswith("-"):
+        return ch if ch[1:].isdigit() else ""
+    if ch.startswith("@"):
+        handle = ch[1:]
+        return ch if handle and all(c.isalnum() or c == "_" for c in handle) else ""
+    if ch.isdigit():
+        return ch
+    if all(c.isalnum() or c == "_" for c in ch):
+        return "@" + ch
+    return ""
+
+def normalize_join_url(raw_url):
+    url = str(raw_url or "").strip()
+    if not url or url.startswith("<"):
+        return ""
+    if url.startswith("@"):
+        return "https://t.me/" + url[1:]
+    if url.startswith("t.me/") or url.startswith("telegram.me/"):
+        return "https://" + url
+    if url.startswith(("http://", "https://")):
+        return url
+    return ""
+
 def get_fsub_status():
     res = cur.execute("SELECT value FROM settings WHERE key='fsub_status'").fetchone()
     return res[0].strip().lower() if res and res[0] else 'on'
@@ -354,46 +399,95 @@ def set_fsub_status(status):
     cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('fsub_status', ?)", (str(status).strip().lower(),))
     db.commit()
 
-def get_fsub_channels():
+def _get_raw_fsub_channels():
     res = cur.execute("SELECT value FROM settings WHERE key='fsub_channels'").fetchone()
     if res and res[0] is not None:
         val = res[0].strip()
-        if not val: return []
-        return [c.strip() for c in val.split(",") if c.strip() and not c.strip().startswith('<') and (c.strip().startswith('-') or c.strip().startswith('@') or c.strip().isalnum())]
+        if not val:
+            return []
+        return [c.strip() for c in val.split(",") if c.strip()]
     raw = os.getenv("CHECK_CHANNELS", "")
-    return [c.strip() for c in raw.split(",") if c.strip() and not c.strip().startswith('<')]
+    return [c.strip() for c in raw.split(",") if c.strip()]
 
-def get_fsub_urls():
+def _get_raw_fsub_urls():
     res = cur.execute("SELECT value FROM settings WHERE key='fsub_urls'").fetchone()
     if res and res[0] is not None:
         val = res[0].strip()
-        if not val: return []
-        return [u.strip() for u in val.split(",") if u.strip() and (u.strip().startswith('http://') or u.strip().startswith('https://'))]
+        if not val:
+            return []
+        return [u.strip() for u in val.split(",") if u.strip()]
     raw = os.getenv("JOIN_URLS", "")
-    return [u.strip() for u in raw.split(",") if u.strip() and (u.strip().startswith('http://') or u.strip().startswith('https://'))]
+    return [u.strip() for u in raw.split(",") if u.strip()]
+
+def get_fsub_pairs():
+    """Return index-aligned [(channel_id_or_username, join_url), ...] without dropping mismatched entries."""
+    raw_chs = _get_raw_fsub_channels()
+    raw_urls = _get_raw_fsub_urls()
+    pairs = []
+    for i, raw_ch in enumerate(raw_chs):
+        ch = normalize_fsub_channel(raw_ch)
+        if not ch:
+            continue
+        url = normalize_join_url(raw_urls[i]) if i < len(raw_urls) else ""
+        if not url:
+            if ch.startswith("@"):
+                url = "https://t.me/" + ch[1:]
+            else:
+                url = get_support_url()
+        pairs.append((ch, url))
+    return pairs
+
+def get_fsub_channels():
+    return [ch for ch, _ in get_fsub_pairs()]
+
+def get_fsub_urls():
+    pairs = get_fsub_pairs()
+    if pairs:
+        return [u for _, u in pairs]
+    raw_urls = _get_raw_fsub_urls()
+    return [u for u in (normalize_join_url(x) for x in raw_urls) if u]
 
 def set_fsub_data(channels_list, urls_list):
-    ch_str = ",".join([str(c).strip() for c in channels_list if str(c).strip()])
-    url_str = ",".join([str(u).strip() for u in urls_list if str(u).strip()])
+    clean_chs = []
+    clean_urls = []
+    for i, raw_ch in enumerate(channels_list):
+        ch = normalize_fsub_channel(raw_ch)
+        if not ch:
+            continue
+        url = normalize_join_url(urls_list[i]) if i < len(urls_list) else ""
+        if not url and ch.startswith("@"):
+            url = "https://t.me/" + ch[1:]
+        clean_chs.append(ch)
+        clean_urls.append(url or get_support_url())
+    ch_str = ",".join(clean_chs)
+    url_str = ",".join(clean_urls)
     cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('fsub_channels', ?)", (ch_str,))
     cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('fsub_urls', ?)", (url_str,))
     db.commit()
 
 def add_fsub_channel(channel_id, join_url):
-    chs = get_fsub_channels()
-    urls = get_fsub_urls()
-    chs.append(str(channel_id).strip())
-    urls.append(str(join_url).strip())
+    pairs = get_fsub_pairs()
+    ch = normalize_fsub_channel(channel_id)
+    if not ch:
+        return False
+    url = normalize_join_url(join_url)
+    if not url:
+        if ch.startswith("@"):
+            url = "https://t.me/" + ch[1:]
+        else:
+            return False
+    chs = [c for c, _ in pairs]
+    urls = [u for _, u in pairs]
+    chs.append(ch)
+    urls.append(url)
     set_fsub_data(chs, urls)
+    return True
 
 def remove_fsub_channel(index):
-    chs = get_fsub_channels()
-    urls = get_fsub_urls()
-    if 0 <= index < len(chs):
-        chs.pop(index)
-        if index < len(urls):
-            urls.pop(index)
-        set_fsub_data(chs, urls)
+    pairs = get_fsub_pairs()
+    if 0 <= index < len(pairs):
+        pairs.pop(index)
+        set_fsub_data([c for c, _ in pairs], [u for _, u in pairs])
 
 def get_log_channels_db():
     res = cur.execute("SELECT value FROM settings WHERE key='log_channels'").fetchone()

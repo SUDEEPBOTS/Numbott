@@ -5,7 +5,10 @@ from database import cur, db, get_support_url, to_usd, get_flag_by_country_name,
 from config import P_NO, P_MONEY, P_INR, P_GIFT, P_USERS, PE_LOCATION, PE_GIFT, PE_CROWN
 from utils.states import session_buy_state, deposit_input, active_orders, waiting_proof
 from plugins.start import send_main_menu
-from utils.helpers import check_channel_joined, send_welcome_sticker
+from utils.helpers import (
+    get_unjoined_channels, build_fsub_prompt, invalidate_fsub_cache,
+    get_safe_terms_url, send_welcome_sticker
+)
 from utils.keyboards import style_btn, style_url
 from utils.lzt import COUNTRY_TO_LZT
 
@@ -91,7 +94,6 @@ async def show_more_menu(event):
     pct_row = cur.execute("SELECT value FROM settings WHERE key='ref_percent'").fetchone()
     pct = pct_row[0] if pct_row else "3"
     
-    from config import TERMS_URL
     from database import get_support_url
     
     msg = (f"<blockquote>💬 <b>𝐌ᴏʀᴇ 𝐎ᴘᴛɪᴏɴs & 𝐓ᴏᴏʟs</b>\n\n"
@@ -102,7 +104,7 @@ async def show_more_menu(event):
     btns = [
         [style_btn("🎁 Refer & Earn", b"view_referrals", "success", icon=5354889508674360491)],
         [style_btn("📊 Live Stock", b"stk_pg|1", "primary", icon=6129627894349045589)],
-        [Button.url("📜 Terms & Conditions", TERMS_URL)],
+        [Button.url("📜 Terms & Conditions", get_safe_terms_url())],
         [Button.url("📩 Support", get_support_url())],
         [style_btn("🔙 𝐁ᴀᴄᴋ ᴛᴏ 𝐃ᴀsʜʙᴏᴀʀᴅ", b"dashboard_main", "danger", icon=6129812419028982717)]
     ]
@@ -186,11 +188,8 @@ def register_callbacks(bot):
     @bot.on(events.CallbackQuery(pattern=b"^verify_join$"))
     async def cb_verify_join(e):
         uid = e.sender_id
-        from utils.helpers import get_unjoined_channels
-        from utils.keyboards import style_btn
-        from config import PE_FLOWER, PE_LOCATION
-
-        unjoined = await get_unjoined_channels(bot, uid)
+        invalidate_fsub_cache(uid)
+        unjoined = await get_unjoined_channels(bot, uid, is_admin_func=is_admin)
         
         if not unjoined:
             # All channels joined!
@@ -199,23 +198,20 @@ def register_callbacks(bot):
             terms_acc = row[0] if row else 0
             if not terms_acc:
                 from utils.keyboards import get_terms_buttons
+                from config import PE_FLOWER
                 msg = f"<blockquote>{PE_FLOWER} <b>𝐓ᴇʀᴍs & 𝐂ᴏɴᴅɪᴛɪᴏɴs</b></blockquote>\n<blockquote>𝐏ʟᴇᴀsᴇ ʀᴇᴀᴅ ᴀɴᴅ ᴀᴄᴄᴇᴘᴛ ᴏᴜʀ 𝐓ᴇʀᴍs & 𝐂ᴏɴᴅɪᴛɪᴏɴs ʙᴇғᴏʀᴇ ᴜsɪɴɢ ᴛʜᴇ ʙᴏᴛ.</blockquote>"
                 try: await e.edit(msg, buttons=get_terms_buttons())
                 except MessageNotModifiedError: pass
             else:
-                await e.delete()
+                try: await e.delete()
+                except Exception: pass
                 await send_welcome_sticker(bot, uid)
                 await send_main_menu(bot, e, uid)
         else:
             # Show only unjoined channels
             remaining = len(unjoined)
             await e.answer(f"❌ {remaining} channel(s)/group(s) not joined yet!", alert=True)
-            buttons = []
-            for url, idx in unjoined:
-                btn_label = "💬 𝐉ᴏɪɴ 𝐆ʀᴏᴜᴘ" if ("+" in url or "joinchat" in url or idx == 2) else "📢 𝐉ᴏɪɴ 𝐂ʜᴀɴɴᴇʟ"
-                buttons.append([Button.url(btn_label, url)])
-            buttons.append([style_btn("𝐕ᴇʀɪғʏ 𝐉ᴏɪɴᴇᴅ", b"verify_join", "success", icon=6129627894349045589)])
-            msg = f"<blockquote>{PE_FLOWER} <b>𝐘ᴏᴜ ᴍᴜsᴛ ᴊᴏɪɴ ᴏᴜʀ ᴄʜᴀɴɴᴇʟs & ɢʀᴏᴜᴘ ғɪʀsᴛ!</b></blockquote>\n<blockquote>{PE_LOCATION} {remaining} ᴄʜᴀɴɴᴇʟ(s)/ɢʀᴏᴜᴘ(s) ʀᴇᴍᴀɪɴɪɴɢ. 𝐉ᴏɪɴ ᴀɴᴅ ᴛᴀᴘ <b>𝐕ᴇʀɪғʏ 𝐉ᴏɪɴᴇᴅ</b>.</blockquote>"
+            msg, buttons = build_fsub_prompt(unjoined)
             try: await e.edit(msg, buttons=buttons)
             except MessageNotModifiedError: pass
 

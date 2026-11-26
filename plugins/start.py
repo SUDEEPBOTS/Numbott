@@ -1,10 +1,14 @@
 import html
+import os
 from telethon import events, types, Button
 from telethon.errors import MessageNotModifiedError
 from database import cur, db, ensure_user, is_user_banned, is_bot_online, is_admin, get_support_url, get_start_image_url
 from utils.keyboards import get_persistent_menu, get_terms_buttons, get_join_buttons, style_btn, style_url
-from utils.helpers import check_channel_joined, to_small_caps, send_preview_on_top, send_welcome_sticker
-from config import PE_FLOWER, PE_LOCATION, P_OFF, P_INR, JOIN_URLS, TERMS_URL
+from utils.helpers import (
+    get_unjoined_channels, build_fsub_prompt, get_primary_channel_url,
+    to_small_caps, send_preview_on_top, send_welcome_sticker
+)
+from config import PE_FLOWER, PE_LOCATION, P_OFF, P_INR
 from utils.states import session_buy_state, deposit_input
 
 async def send_main_menu(bot, event, uid):
@@ -26,7 +30,7 @@ async def send_main_menu(bot, event, uid):
     support_url = get_support_url()
     support_handle = f"@{support_url.split('/')[-1]}" if support_url.startswith("https://t.me/") else support_url
     
-    update_link = JOIN_URLS[0] if JOIN_URLS else support_url
+    update_link = get_primary_channel_url()
     feedback_link = support_url
     
     styled_name = to_small_caps(bot_name)
@@ -87,26 +91,15 @@ def register_start(bot):
                             cur.execute("UPDATE users SET referred_by=? WHERE user_id=? AND referred_by IS NULL", (int(ref), uid))
                             db.commit()
 
-            PFP_URL = "assets/image.jpg"
-            is_joined = await check_channel_joined(bot, uid, is_admin)
-            if not is_joined:
-                from utils.helpers import get_unjoined_channels
-                from telethon import Button
-                from utils.keyboards import style_btn
-                
-                unjoined = await get_unjoined_channels(bot, uid)
-                remaining = len(unjoined)
-                msg = f"<blockquote>{PE_FLOWER} <b>𝐘ᴏᴜ ᴍᴜsᴛ ᴊᴏɪɴ ᴏᴜʀ ᴄʜᴀɴɴᴇʟs & ɢʀᴏᴜᴘ ғɪʀsᴛ!</b></blockquote>\n<blockquote>{PE_LOCATION} {remaining} ᴄʜᴀɴɴᴇʟ(s)/ɢʀᴏᴜᴘ(s) ʀᴇᴍᴀɪɴɪɴɢ. 𝐉ᴏɪɴ ᴀɴᴅ ᴛᴀᴘ <b>𝐕ᴇʀɪғʏ 𝐉ᴏɪɴᴇᴅ</b>.</blockquote>"
-                
-                buttons = []
-                for url, idx in unjoined:
-                    btn_label = "💬 𝐉ᴏɪɴ 𝐆ʀᴏᴜᴘ" if ("+" in url or "joinchat" in url or idx == 2) else "📢 𝐉ᴏɪɴ 𝐂ʜᴀɴɴᴇʟ"
-                    buttons.append([Button.url(btn_label, url)])
-                buttons.append([style_btn("𝐕ᴇʀɪғʏ 𝐉ᴏɪɴᴇᴅ", b"verify_join", "success", icon=6129627894349045589)])
-                
-                f = await bot.upload_file(PFP_URL)
-                media = types.InputMediaUploadedPhoto(file=f, spoiler=True)
-                return await bot.send_file(e.chat_id, media, caption=msg, buttons=buttons)
+            PFP_URL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "image.jpg")
+            unjoined = await get_unjoined_channels(bot, uid, is_admin_func=is_admin)
+            if unjoined:
+                msg, buttons = build_fsub_prompt(unjoined)
+                if os.path.exists(PFP_URL):
+                    f = await bot.upload_file(PFP_URL)
+                    media = types.InputMediaUploadedPhoto(file=f, spoiler=True)
+                    return await bot.send_file(e.chat_id, media, caption=msg, buttons=buttons)
+                return await e.respond(msg, buttons=buttons)
 
             row = cur.execute("SELECT terms_accepted FROM users WHERE user_id=?", (uid,)).fetchone()
             terms_acc = row[0] if row else 0
