@@ -7,7 +7,7 @@ import time
 from telethon import events, Button, TelegramClient
 from telethon.tl.functions.account import GetPasswordRequest
 from telethon.errors import SessionPasswordNeededError
-from database import cur, db, is_bot_online, is_admin, has_perm, ADMIN_ID, get_flag_by_country_name, get_country_info, update_balance, get_bot_mode, get_change_number_fee
+from database import cur, db, is_bot_online, is_admin, has_perm, ADMIN_ID, get_flag_by_country_name, get_country_info, update_balance, get_bot_mode, get_change_number_fee, get_upi_id
 from config import PE_CROWN, PE_LOCATION, PE_LIGHTNING, P_USERS, P_PKG, P_WAIT, P_ON, P_YES, P_NO, P_WARN, P_DOC, P_FLAG, P_MONEY, P_PHONE, P_GLOBE, P_2FA, P_CAL, P_OTP, P_CARD, P_TG, P_ACC, P_USDT, P_UPI, P_CART, P_GIFT, P_STATS, P_OFF, API_ID, API_HASH, bot
 from utils.keyboards import style_btn
 
@@ -56,13 +56,16 @@ async def admin_panel_handler(event):
         r5.extend([style_btn("Discount", "adm_discount", "primary", icon=5409098988156629257), style_btn("Ref %", "adm_refpct", "primary", icon=5409098988156629257)])
         btns.append(r5)
         btns.append([style_btn("📢 Channels & FSub", "adm_channels_mgr", "success", icon=6129627894349045589), style_btn("Support URL", "adm_supporturl", "primary", icon=5409098988156629257)])
-        btns.append([style_btn("💳 Auto-UPI / IMAP", "adm_autoupi", "success", icon=5409271925014801629), style_btn("🌐 LZT Panel Settings", "adm_lzt_settings", "primary", icon=5409166771330494453)])
-        btns.append([style_btn(f"🔄 Change Num Fee: ₹{chg_fee}", "adm_setchangefee", "success", icon=5409320020058584473), style_btn("Set USDT Rate", "adm_usdtrate", "primary", icon=5409098988156629257)])
-        btns.append([style_btn("Payments", "adm_payments", "primary", icon=5409098988156629257), style_btn("Manage Admins", "adm_manageadmins", "primary", icon=5409098988156629257)])
+        btns.append([style_btn("💳 Auto-UPI / IMAP", "adm_autoupi", "success", icon=5409271925014801629), style_btn("✏️ Change UPI ID", "adm_change_upi", "primary", icon=5409098988156629257)])
+        btns.append([style_btn("🌐 LZT Panel Settings", "adm_lzt_settings", "primary", icon=5409166771330494453), style_btn(f"🔄 Change Num Fee: ₹{chg_fee}", "adm_setchangefee", "success", icon=5409320020058584473)])
+        btns.append([style_btn("Payments", "adm_payments", "primary", icon=5409098988156629257), style_btn("Set USDT Rate", "adm_usdtrate", "primary", icon=5409098988156629257)])
+        btns.append([style_btn("Manage Admins", "adm_manageadmins", "primary", icon=5409098988156629257)])
         btns.append([style_btn("𝐁ᴀᴄᴋup Users", "adm_backupusr", "primary", icon=5409098988156629257), style_btn("Restore Users", "adm_restoreusr", "primary", icon=5409098988156629257)])
 
+    active_upi = html.escape(get_upi_id() or "Not Set")
     header = (f"<blockquote>{PE_CROWN} <b>𝐀ᴅᴠᴀɴᴄᴇᴅ 𝐀ᴅᴍɪɴ 𝐃ᴀsʜʙᴏᴀʀᴅ</b>\n\n"
               f"⚡ <b>𝐌ᴏᴅᴇ:</b> {mode_text}\n"
+              f"{P_UPI} <b>𝐔𝐏𝐈 𝐈𝐃:</b> <code>{active_upi}</code>\n"
               f"{P_USERS} 𝐔sᴇʀs: <b>{total_users}</b>\n"
               f"{P_PKG} 𝐀ᴠᴀɪʟᴀʙʟᴇ 𝐒ᴛᴏᴄᴋ: <b>{total_stock}</b>\n"
               f"{P_WAIT} 𝐏ᴇɴᴅɪɴɢ 𝐃ᴇᴘᴏsɪᴛs: <b>{pending_deposits}</b>")

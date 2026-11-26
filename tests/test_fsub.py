@@ -142,12 +142,12 @@ class FakeEvent:
 
 class FSubAndConfigTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        database.cur.execute("DELETE FROM settings WHERE key IN ('fsub_status', 'fsub_channels', 'fsub_urls', 'support_url')")
+        database.cur.execute("DELETE FROM settings WHERE key IN ('fsub_status', 'fsub_channels', 'fsub_urls', 'support_url', 'upi_id')")
         database.db.commit()
         helpers.invalidate_fsub_cache(111)
 
     def tearDown(self):
-        database.cur.execute("DELETE FROM settings WHERE key IN ('fsub_status', 'fsub_channels', 'fsub_urls', 'support_url')")
+        database.cur.execute("DELETE FROM settings WHERE key IN ('fsub_status', 'fsub_channels', 'fsub_urls', 'support_url', 'upi_id')")
         database.db.commit()
         helpers.invalidate_fsub_cache(111)
         # Clean up any dummy sqlite session created by Telethon init
@@ -179,6 +179,10 @@ class FSubAndConfigTests(unittest.IsolatedAsyncioTestCase):
     def test_set_support_url_inserts_when_missing(self):
         database.set_support_url("@MySupport")
         self.assertEqual(database.get_support_url(), "https://t.me/MySupport")
+
+    def test_set_and_get_upi_id(self):
+        database.set_upi_id("merchant@okicici")
+        self.assertEqual(database.get_upi_id(), "merchant@okicici")
 
     def test_terms_buttons_never_emit_empty_url(self):
         rows = keyboards.get_terms_buttons()

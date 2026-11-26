@@ -160,6 +160,16 @@ def get_support_url():
         url = "https://" + url.lstrip("/")
     return url
 
+def get_upi_id():
+    from config import UPI_ID
+    res = cur.execute("SELECT value FROM settings WHERE key='upi_id'").fetchone()
+    return res[0].strip() if res and res[0] and res[0].strip() else UPI_ID
+
+def set_upi_id(upi_id):
+    clean = str(upi_id or "").strip()
+    cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('upi_id', ?)", (clean,))
+    db.commit()
+
 def set_support_url(url):
     clean = str(url or "").strip()
     if clean.startswith("@"):

@@ -17,7 +17,7 @@ from database import (
     get_fsub_channels, get_fsub_urls, get_fsub_pairs, set_fsub_data, add_fsub_channel,
     remove_fsub_channel, get_log_channels_db, set_log_channels_db,
     add_log_channel_db, remove_log_channel_db, get_change_number_fee,
-    set_change_number_fee, set_support_url
+    set_change_number_fee, set_support_url, get_upi_id, set_upi_id
 )
 from config import *
 from utils.keyboards import style_btn
@@ -404,12 +404,14 @@ async def admin_actions(event):
         return await channels_manager_menu(event)
 
     elif action_data == "payments" and has_perm(uid, 'p_settings'):
+        active_upi = html.escape(get_upi_id() or "Not Set")
         btns = [
+            [style_btn("✏️ Change UPI ID", "adm_change_upi", "success", icon=5409271925014801629)],
             [style_btn("Add Payment Method", "adm_addpay", "primary", icon=5409098988156629257)],
             [style_btn("Remove Payment Method", "adm_delpay", "danger", icon=6129888444245089008)],
             [style_btn("Back to Admin", "adm_adminmain", "danger", icon=6129888444245089008)]
         ]
-        return await event.edit(f"{P_CARD} <b>Manage Payment Methods</b>", buttons=btns)
+        return await event.edit(f"{P_CARD} <b>Manage Payment Methods</b>\n\n{P_UPI} <b>Active UPI ID:</b> <code>{active_upi}</code>", buttons=btns)
 
     elif action_data == "manageadmins" and uid == ADMIN_ID:
         return await manage_admins_menu(event)
@@ -858,11 +860,14 @@ async def admin_actions(event):
                     await conv.send_message(f"{P_YES} <b>All Must-Join Channels &amp; Links Updated!</b> ({saved} valid channel(s) set)")
 
             elif action_data == "change_upi" and has_perm(uid, 'p_settings'):
-                resp = await get_reply("🆔 <b>Enter new UPI ID:</b>\n<i>Example: vinit-godara@fam</i>")
+                current_upi = html.escape(get_upi_id() or "Not Set")
+                resp = await get_reply(f"🆔 <b>Enter new UPI ID:</b>\n\n<i>Current:</i> <code>{current_upi}</code>\n<i>Example:</i> <code>vinit-godara@fam</code>")
                 new_upi = resp.text.strip()
-                cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('upi_id', ?)", (new_upi,))
-                db.commit()
-                await conv.send_message(f"{P_YES} <b>UPI ID Updated:</b> <code>{html.escape(new_upi)}</code>")
+                if "@" not in new_upi or " " in new_upi or len(new_upi) < 5:
+                    await conv.send_message(f"{P_NO} Invalid UPI ID format. Example: <code>name@bank</code>")
+                else:
+                    set_upi_id(new_upi)
+                    await conv.send_message(f"{P_YES} <b>UPI ID Updated:</b> <code>{html.escape(new_upi)}</code>")
 
             elif action_data == "change_gmail" and has_perm(uid, 'p_settings'):
                 resp = await get_reply("📧 <b>Enter Gmail Address and 16-digit App Password:</b>\n\n<i>Format:</i> <code>&lt;email&gt; &lt;16-digit-app-password&gt;</code>\n<i>Example:</i> <code>myemail@gmail.com dqwo agxp srsw fdax</code>")
